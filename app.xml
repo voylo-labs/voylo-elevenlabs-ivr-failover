@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  IVR + ElevenLabs with Multi-Transport Failover + Human Fallback    │
+  │                                                                     │
+  │  This VoyloML app demonstrates enterprise voice AI patterns:        │
+  │  • IVR menu (Press 1 for AI, 2 for human)                          │
+  │  • Multi-transport failover (UDP → TCP → TLS)                       │
+  │  • Automatic human fallback if AI is unreachable                    │
+  │  • Pre-recorded audio prompts for professional experience           │
+  │                                                                     │
+  │  Rate limiting is configured at the number level to protect         │
+  │  your ElevenLabs quota from abuse.                                  │
+  └─────────────────────────────────────────────────────────────────────┘
+-->
+<Response>
+
+  <!-- Initial greeting and menu collection -->
+  <Gather numDigits="1" timeout="5" retries="2" bargeIn="true" action="#after-menu">
+    <Play>https://voylo.s3.ap-south-1.amazonaws.com/welcome.wav</Play>
+  </Gather>
+
+  <!-- Default to AI if no input -->
+  <Redirect>#route-ai</Redirect>
+
+  <!-- Process menu selection -->
+  <Flow id="after-menu">
+    <Switch on="Digits">
+      <Case value="1">
+        <Redirect>#route-ai</Redirect>
+      </Case>
+      <Case value="2">
+        <Redirect>#route-human</Redirect>
+      </Case>
+      <Default>
+        <!-- Invalid digit: notify and re-prompt -->
+        <Play>https://voylo.s3.ap-south-1.amazonaws.com/invalid-digit.wav</Play>
+        <Redirect>#reprompt-menu</Redirect>
+      </Default>
+    </Switch>
+  </Flow>
+
+  <!-- Re-prompt menu after invalid input -->
+  <Flow id="reprompt-menu">
+    <Gather numDigits="1" timeout="5" retries="1" bargeIn="true" action="#after-menu">
+      <Play>https://voylo.s3.ap-south-1.amazonaws.com/reprompt.wav</Play>
+    </Gather>
+    <Redirect>#route-ai</Redirect>
+  </Flow>
+
+  <!-- 
+    Route to AI agent via inbound trunk.
+    The trunk handles multi-transport failover automatically:
+    1. ElevenLabs UDP (lowest latency)
+    2. ElevenLabs TCP (fallback if UDP fails)
+    3. ElevenLabs TLS (secure fallback)
+    Configure destinations in Voylo Console → Trunks → Your Trunk → Destinations
+  -->
+  <Flow id="route-ai">
+    <Dial inboundTrunkId="YOUR_TRUNK_ID" action="#after-ai"/>
+  </Flow>
+
+  <!-- Handle AI dial outcome -->
+  <Flow id="after-ai">
+    <Switch on="DialStatus">
+      <Case value="ANSWER">
+        <!-- AI conversation completed successfully -->
+        <Hangup/>
+      </Case>
+      <Default>
+        <!-- AI unreachable: notify and fallback to human -->
+        <Play>https://voylo.s3.ap-south-1.amazonaws.com/ai-failover.wav</Play>
+        <Redirect>#route-human</Redirect>
+      </Default>
+    </Switch>
+  </Flow>
+
+  <!-- Route to human agent via PSTN -->
+  <Flow id="route-human">
+    <Dial callerId="YOUR_OUTBOUND_NUMBER" timeout="30" action="#after-human">
+      YOUR_HUMAN_AGENT_NUMBER
+    </Dial>
+  </Flow>
+
+  <!-- Handle human dial outcome -->
+  <Flow id="after-human">
+    <Switch on="DialStatus">
+      <Case value="ANSWER">
+        <!-- Human conversation completed -->
+        <Hangup/>
+      </Case>
+      <Default>
+        <!-- Nobody available -->
+        <Play>https://voylo.s3.ap-south-1.amazonaws.com/nobody-available.wav</Play>
+        <Hangup/>
+      </Default>
+    </Switch>
+  </Flow>
+
+</Response>
